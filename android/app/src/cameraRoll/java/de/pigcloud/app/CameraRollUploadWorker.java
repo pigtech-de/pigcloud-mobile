@@ -15,6 +15,7 @@ import android.provider.MediaStore;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import androidx.work.Constraints;
+import androidx.work.Data;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.ForegroundInfo;
@@ -56,14 +57,17 @@ public final class CameraRollUploadWorker extends Worker {
     static final String PREF_QUOTA_STOPPED = "quota_stopped";
     static final String PREF_QUOTA_CODE = "quota_code";
     static final String PREF_ACCESS = "media_access";
-    static final String PREF_FIRST_SYNC_DONE = "first_sync_done";
     static final String PREF_FG_LOG = "foreground_log";
     static final String PREF_RATE_LIMITED_UNTIL = "rate_limited_until";
     static final String PREF_PACE_LAST_START = "pace_last_start";
     static final String PREF_MEASURED_RATE = "measured_bytes_per_second";
     static final String PREF_GAVE_UP_RETRY_AT = "gave_up_retry_at";
+    static final String PREF_TAGS_HOLD_UNTIL = "cloud_tags_hold_until";
+    static final String PREF_TAGS_CUTOFF = "cloud_tags_cutoff";
+    static final String PREF_ADOPTED = "adopted_count";
 
     static final String STOP_RATE_LIMITED = "rate_limited";
+    static final String INPUT_USER_STARTED = "user_started";
 
     static final String QUEUE_IDLE = "idle";
     static final String QUEUE_SCANNING = "scanning";
@@ -78,6 +82,7 @@ public final class CameraRollUploadWorker extends Worker {
     private static final long PERIODIC_HOURS = 1L;
 
     private volatile Session session;
+    private String uploadScope = "";
 
     public CameraRollUploadWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -109,23 +114,28 @@ public final class CameraRollUploadWorker extends Worker {
             .putLong(PREF_QUEUE_RESUME_AT, 0L)
             .putInt(PREF_QUEUE_ATTEMPTS, 0)
             .apply();
-        enqueue(context, 0L, ExistingWorkPolicy.REPLACE);
+        startByUser(context);
+    }
+
+    static void startByUser(Context context) {
+        enqueue(context, 0L, ExistingWorkPolicy.REPLACE, true);
         ensurePeriodic(context);
     }
 
     static void kick(Context context) {
-        enqueue(context, 0L, ExistingWorkPolicy.KEEP);
+        enqueue(context, 0L, ExistingWorkPolicy.KEEP, false);
         ensurePeriodic(context);
     }
 
-    private static void continueLater(Context context, long delayMillis) {
-        enqueue(context, delayMillis, ExistingWorkPolicy.APPEND_OR_REPLACE);
+    private static void continueLater(Context context, long delayMillis, boolean userStarted) {
+        enqueue(context, delayMillis, ExistingWorkPolicy.APPEND_OR_REPLACE, userStarted);
     }
 
-    private static void enqueue(Context context, long delayMillis, ExistingWorkPolicy policy) {
+    private static void enqueue(Context context, long delayMillis, ExistingWorkPolicy policy, boolean userStarted) {
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(CameraRollUploadWorker.class)
             .setConstraints(constraints(prefs(context)))
             .setInitialDelay(Math.max(0L, delayMillis), TimeUnit.MILLISECONDS)
+            .setInputData(new Data.Builder().putBoolean(INPUT_USER_STARTED, userStarted).build())
             .build();
         WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request);
     }
@@ -159,7 +169,7 @@ public final class CameraRollUploadWorker extends Worker {
         String holder = CameraRollWakeWorker.acquireSession(CameraRollWakeWorker.OWNER_UPLOAD);
         if (holder != null) {
             if (CameraRollWakeWorker.OWNER_WAKE.equals(holder)) {
-                continueLater(context, SESSION_BUSY_DELAY_MILLIS);
+                continueLater(context, SESSION_BUSY_DELAY_MILLIS, getInputData().getBoolean(INPUT_USER_STARTED, false));
             }
             return Result.success();
         }
@@ -175,10 +185,18 @@ public final class CameraRollUploadWorker extends Worker {
     private Result run() {
         Context context = getApplicationContext();
         SharedPreferences prefs = prefs(context);
-        if (!prefs.getBoolean(CameraRollPlugin.PREF_UPLOAD_ENABLED, false)) {
+        CameraRollWakeWorker.revokeRetired(context);
+        if (!CameraRollPlugin.uploadsAllowed(prefs)) {
+            return Result.success();
+        }
+        userStarted = getInputData().getBoolean(INPUT_USER_STARTED, false);
+        long holdUntil = prefs.getLong(PREF_TAGS_HOLD_UNTIL, 0L);
+        if (holdUntil > System.currentTimeMillis()) {
+            continueLater(context, holdUntil - System.currentTimeMillis(), userStarted);
             return Result.success();
         }
         CameraRollAssetStore store = CameraRollAssetStore.get(context);
+        dropCheckedCloudTags(prefs, store, false);
         store.requeueInterrupted();
         sweepSourceCopies(context);
         long started = System.currentTimeMillis();
@@ -208,6 +226,7 @@ public final class CameraRollUploadWorker extends Worker {
         if (enrolled == null) {
             return Result.success();
         }
+        uploadScope = scope;
 
         try {
             session = CameraRollWakeWorker.openSession(context, enrolled);
@@ -228,7 +247,7 @@ public final class CameraRollUploadWorker extends Worker {
             long rateLimitedUntil = prefs.getLong(PREF_RATE_LIMITED_UNTIL, 0L);
             if (rateLimitedUntil > now) {
                 state(prefs, QUEUE_PAUSED, STOP_RATE_LIMITED);
-                continueLater(context, rateLimitedUntil - now);
+                continueLater(context, rateLimitedUntil - now, false);
                 return Result.success();
             }
             if (prefs.getLong(PREF_QUEUE_RESUME_AT, 0L) > now) {
@@ -237,11 +256,11 @@ public final class CameraRollUploadWorker extends Worker {
 
             int backlog = store.counts().pending;
             boolean foreground = CameraRollPolicy.wantsForeground(
+                userStarted,
                 backlog,
-                prefs.getBoolean(PREF_FIRST_SYNC_DONE, false),
-                store.pendingLargerThan(CameraRollPolicy.BACKGROUND_MAX_BYTES),
                 CameraRollPolicy.foregroundLeft(prefs.getString(PREF_FG_LOG, ""), now)
             ) && startForeground(context);
+            long windowEnd = started + CameraRollPolicy.BACKGROUND_WINDOW_MILLIS;
 
             state(prefs, QUEUE_UPLOADING, "");
             String stop;
@@ -253,13 +272,14 @@ public final class CameraRollUploadWorker extends Worker {
                     chargeForeground(prefs, batchStart, batchEnd);
                 }
                 try {
-                    stop = drain(context, prefs, store, batchEnd, CameraRollPolicy.maxBytes(foreground));
+                    stop = drain(context, prefs, store, foreground ? batchEnd : Math.min(batchEnd, windowEnd), foreground);
                 } finally {
                     if (foreground) {
                         chargeForeground(prefs, batchStart, System.currentTimeMillis());
                     }
                 }
             } while (foreground && "batch_done".equals(stop) && !isStopped() && CameraRollPolicy.foregroundLeft(prefs.getString(PREF_FG_LOG, ""), System.currentTimeMillis()) >= CameraRollPolicy.MIN_FOREGROUND_BATCH_MILLIS);
+            dropCheckedCloudTags(prefs, store, true);
             return settle(context, prefs, store, stop);
         } catch (Exception sessionUnavailable) {
             return backOff(context, prefs, "session_unavailable", 0);
@@ -272,7 +292,7 @@ public final class CameraRollUploadWorker extends Worker {
         }
     }
 
-    private String drain(Context context, SharedPreferences prefs, CameraRollAssetStore store, long deadline, long maxBytes) throws Exception {
+    private String drain(Context context, SharedPreferences prefs, CameraRollAssetStore store, long deadline, boolean foreground) throws Exception {
         String deviceFolder = deviceFolder(prefs);
         while (!isStopped()) {
             if (System.currentTimeMillis() >= deadline) {
@@ -288,9 +308,12 @@ public final class CameraRollUploadWorker extends Worker {
                 }
                 continue;
             }
-            CameraRollAssetStore.Asset asset = store.nextPending(maxBytes, System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            long rate = prefs.getLong(PREF_MEASURED_RATE, 0L);
+            CameraRollAssetStore.Asset asset = store.nextPending(CameraRollPolicy.maxBytes(foreground, rate, deadline - now), now);
             if (asset == null) {
-                return "";
+                boolean fitsNextWindow = !foreground && store.nextPending(CameraRollPolicy.maxBytes(false, rate, CameraRollPolicy.BACKGROUND_BATCH_MILLIS), now) != null;
+                return fitsNextWindow ? "batch_done" : "";
             }
             prefs.edit().putLong(PREF_PACE_LAST_START, System.currentTimeMillis()).apply();
             store.transition(asset.platformId, CameraRollPolicy.EV_UPLOAD_START, null);
@@ -333,12 +356,23 @@ public final class CameraRollUploadWorker extends Worker {
             ContentValues hashed = new ContentValues();
             hashed.put("content_hash", hash);
             store.update(asset.platformId, hashed);
-            CameraRollAssetStore.Asset twin = store.uploadedWithHash(hash, asset.platformId);
+            CameraRollAssetStore.Asset twin = store.uploadedWithHash(hash, asset.platformId, uploadScope);
             if (twin != null) {
                 ContentValues values = new ContentValues();
                 values.put("node_id", twin.nodeId);
+                values.put("uploaded_scope", uploadScope);
                 values.putNull("chunk_cursor");
                 store.transition(asset.platformId, CameraRollPolicy.EV_DUPLICATE, values);
+                return null;
+            }
+            String cloudNode = cloudNodeFor(prefs, store, asset, hash);
+            if (cloudNode != null) {
+                ContentValues values = new ContentValues();
+                values.put("node_id", cloudNode);
+                values.put("uploaded_scope", uploadScope);
+                values.putNull("chunk_cursor");
+                store.transition(asset.platformId, CameraRollPolicy.EV_DUPLICATE, values);
+                prefs.edit().putInt(PREF_ADOPTED, prefs.getInt(PREF_ADOPTED, 0) + 1).apply();
                 return null;
             }
 
@@ -382,6 +416,26 @@ public final class CameraRollUploadWorker extends Worker {
         }
     }
 
+    private String cloudNodeFor(SharedPreferences prefs, CameraRollAssetStore store, CameraRollAssetStore.Asset asset, String hash) {
+        if (!CameraRollPolicy.adoptable(asset.dateAdded, prefs.getLong(PREF_TAGS_CUTOFF, 0L)) || !store.hasCloudTags(uploadScope)) {
+            return null;
+        }
+        try {
+            return store.cloudNode(uploadScope, session.contentTag(hash));
+        } catch (Exception untagged) {
+            return null;
+        }
+    }
+
+    private static void dropCheckedCloudTags(SharedPreferences prefs, CameraRollAssetStore store, boolean scanned) {
+        long cutoff = prefs.getLong(PREF_TAGS_CUTOFF, 0L);
+        int unchecked = scanned ? store.uncheckedSince(cutoff) : -1;
+        if (cutoff > 0L && CameraRollPolicy.cloudTagsExpired(cutoff, System.currentTimeMillis() / 1000L, unchecked)) {
+            store.wipeCloudTags();
+            prefs.edit().remove(PREF_TAGS_CUTOFF).apply();
+        }
+    }
+
     private String ensureFolder(SharedPreferences prefs, CameraRollAssetStore store, CameraRollAssetStore.Asset asset, String remoteDir) throws Exception {
         Set<String> ensured = new HashSet<>(prefs.getStringSet(PREF_ENSURED_FOLDERS, new HashSet<>()));
         if (ensured.contains(remoteDir)) {
@@ -400,6 +454,7 @@ public final class CameraRollUploadWorker extends Worker {
         if (result.optBoolean("ok")) {
             ContentValues values = new ContentValues();
             values.put("node_id", result.optString("node_id", ""));
+            values.put("uploaded_scope", uploadScope);
             values.putNull("chunk_cursor");
             values.put("retry_count", 0);
             values.putNull("last_error_code");
@@ -415,9 +470,7 @@ public final class CameraRollUploadWorker extends Worker {
         if (FOLDER_GONE.equals(errorCode) && asset.retryCount < FOLDER_RETRIES) {
             forgetFolders(prefs);
             values.put("retry_count", asset.retryCount + 1);
-            if (!cursor.isEmpty()) {
-                values.put("chunk_cursor", cursor);
-            }
+            keepCursor(values, result);
             store.transition(asset.platformId, CameraRollPolicy.EV_UPLOAD_RETRY, values);
             return null;
         }
@@ -444,9 +497,7 @@ public final class CameraRollUploadWorker extends Worker {
                     result.optLong("retry_after_seconds", 0L),
                     (long) (Math.random() * CameraRollPolicy.RATE_LIMIT_JITTER_MILLIS)
                 );
-                if (!cursor.isEmpty()) {
-                    values.put("chunk_cursor", cursor);
-                }
+                keepCursor(values, result);
                 values.put("not_before", until);
                 store.transition(asset.platformId, CameraRollPolicy.EV_UPLOAD_RETRY, values);
                 prefs.edit().putLong(PREF_RATE_LIMITED_UNTIL, until).apply();
@@ -455,24 +506,56 @@ public final class CameraRollUploadWorker extends Worker {
             default:
                 lastRetryAfterSeconds = result.optInt("retry_after_seconds", 0);
                 if (CameraRollPolicy.counts(errorClass)) {
-                    strike(store, asset, errorCode.isEmpty() ? errorClass : errorCode, cursor);
+                    strike(store, asset, errorCode.isEmpty() ? errorClass : errorCode, result.has("cursor") ? cursor : null);
                     return errorClass;
                 }
-                if (!cursor.isEmpty()) {
-                    values.put("chunk_cursor", cursor);
-                }
+                keepCursor(values, result);
                 store.transition(asset.platformId, CameraRollPolicy.EV_UPLOAD_RETRY, values);
                 return errorClass;
         }
     }
 
+    private static void keepCursor(ContentValues values, JSONObject result) {
+        if (!result.has("cursor")) {
+            return;
+        }
+        String cursor = result.optString("cursor", "");
+        if (cursor.isEmpty()) {
+            values.putNull("chunk_cursor");
+        } else {
+            values.put("chunk_cursor", cursor);
+        }
+    }
+
     private int lastRetryAfterSeconds;
+    private boolean userStarted;
 
     private static final String FOLDER_GONE = "invalid_upload_dir";
     private static final int FOLDER_RETRIES = 2;
 
     private static void forgetFolders(SharedPreferences prefs) {
         prefs.edit().remove(PREF_ENSURED_FOLDERS).apply();
+    }
+
+    static void dropQueuedWork(Context context, Session open) {
+        CameraRollAssetStore store = CameraRollAssetStore.get(context);
+        store.dropCursors();
+        store.wipeCloudTags();
+        forgetFolders(prefs(context));
+        prefs(context).edit().remove(PREF_TAGS_HOLD_UNTIL).remove(PREF_TAGS_CUTOFF).remove(PREF_ADOPTED).commit();
+        if (open == null) {
+            return;
+        }
+        try {
+            open.sweepStaging();
+        } catch (Exception unswept) {
+            return;
+        }
+    }
+
+    static void adoptAccount(Context context, String scope) {
+        dropQueuedWork(context, null);
+        CameraRollAssetStore.get(context).adoptScope(scope);
     }
 
     private void discard(String cursor) {
@@ -509,20 +592,19 @@ public final class CameraRollUploadWorker extends Worker {
                 long parkedUntil = store.parkedUntil(now);
                 if (parkedUntil > 0L) {
                     state(prefs, QUEUE_PAUSED, STOP_RATE_LIMITED);
-                    continueLater(context, parkedUntil - now);
+                    continueLater(context, parkedUntil - now, false);
                     return Result.success();
                 }
                 if (store.counts().pending > 0) {
                     state(prefs, QUEUE_PAUSED, "needs_foreground");
                     return Result.success();
                 }
-                prefs.edit().putBoolean(PREF_FIRST_SYNC_DONE, true).apply();
                 state(prefs, QUEUE_IDLE, "");
                 return Result.success();
             }
             case "batch_done":
                 state(prefs, QUEUE_UPLOADING, "");
-                continueLater(context, CONTINUE_DELAY_MILLIS);
+                continueLater(context, CONTINUE_DELAY_MILLIS, userStarted);
                 return Result.success();
             case "cancelled":
                 state(prefs, QUEUE_IDLE, "");
@@ -534,7 +616,7 @@ public final class CameraRollUploadWorker extends Worker {
                 long resumeAt = System.currentTimeMillis() + CameraRollPolicy.untilNextUtcDay(System.currentTimeMillis());
                 prefs.edit().putLong(PREF_QUEUE_RESUME_AT, resumeAt).apply();
                 state(prefs, QUEUE_PAUSED, "daily_limit");
-                continueLater(context, resumeAt - System.currentTimeMillis());
+                continueLater(context, resumeAt - System.currentTimeMillis(), false);
                 return Result.success();
             }
             case "unauthorized":
@@ -544,7 +626,7 @@ public final class CameraRollUploadWorker extends Worker {
             case STOP_RATE_LIMITED: {
                 long wait = Math.max(0L, prefs.getLong(PREF_RATE_LIMITED_UNTIL, 0L) - System.currentTimeMillis());
                 state(prefs, QUEUE_PAUSED, STOP_RATE_LIMITED);
-                continueLater(context, wait);
+                continueLater(context, wait, false);
                 return Result.success();
             }
             default:
@@ -557,7 +639,7 @@ public final class CameraRollUploadWorker extends Worker {
         long delay = CameraRollWakeWorker.backoffMillis(attempts, retryAfterSeconds);
         prefs.edit().putInt(PREF_QUEUE_ATTEMPTS, attempts).putLong(PREF_QUEUE_RESUME_AT, System.currentTimeMillis() + delay).apply();
         state(prefs, QUEUE_PAUSED, reason);
-        continueLater(context, delay);
+        continueLater(context, delay, false);
         return Result.success();
     }
 

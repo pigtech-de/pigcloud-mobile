@@ -101,6 +101,7 @@ final class CameraRollScanner {
         projection.add(MediaStore.MediaColumns.DISPLAY_NAME);
         projection.add(MediaStore.MediaColumns.SIZE);
         projection.add(MediaStore.MediaColumns.DATE_MODIFIED);
+        projection.add(MediaStore.MediaColumns.DATE_ADDED);
         projection.add(sdk >= Build.VERSION_CODES.Q ? MediaStore.MediaColumns.RELATIVE_PATH : MediaStore.MediaColumns.BUCKET_DISPLAY_NAME);
         if (generation) {
             projection.add(MediaStore.MediaColumns.GENERATION_MODIFIED);
@@ -127,7 +128,8 @@ final class CameraRollScanner {
             int nameColumn = rows.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
             int sizeColumn = rows.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
             int dateColumn = rows.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
-            int dirColumn = rows.getColumnIndexOrThrow(projection.get(4));
+            int addedColumn = rows.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED);
+            int dirColumn = rows.getColumnIndexOrThrow(projection.get(5));
             int generationColumn = generation ? rows.getColumnIndexOrThrow(MediaStore.MediaColumns.GENERATION_MODIFIED) : -1;
             int originColumn = rows.getColumnIndexOrThrow(originColumnName);
             String self = context.getPackageName();
@@ -147,6 +149,7 @@ final class CameraRollScanner {
                 seen.relativeDir = dir;
                 seen.size = rows.getLong(sizeColumn);
                 seen.dateModified = rows.getLong(dateColumn);
+                seen.dateAdded = rows.getLong(addedColumn);
                 store.recordSeen(seen, pass);
             }
         }

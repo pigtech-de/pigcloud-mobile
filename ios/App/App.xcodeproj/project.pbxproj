@@ -21,6 +21,15 @@
 		9C4D71E83A2F45B6C1D0E102 /* KeyVaultPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4D71E83A2F45B6C1D0E101 /* KeyVaultPlugin.swift */; };
 		7A1C5A0F2D3E4B5C6D7EB005 /* AppIconPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA005 /* AppIconPlugin.swift */; };
 		7A1C5A0F2D3E4B5C6D7EB006 /* ThemePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA006 /* ThemePlugin.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB008 /* CameraRollPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA008 /* CameraRollPlugin.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB009 /* CameraRollKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA009 /* CameraRollKeyStore.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB00A /* CameraRollWake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA00A /* CameraRollWake.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB00B /* CameraRollQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA00B /* CameraRollQueue.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB00C /* CameraRollExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA00C /* CameraRollExporter.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB00D /* CameraRollScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA00D /* CameraRollScanner.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB00E /* CameraRollUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA00E /* CameraRollUploader.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB00F /* CameraRollBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA00F /* CameraRollBackground.swift */; };
+		7A1C5A0F2D3E4B5C6D7EB010 /* PushPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA010 /* PushPlugin.swift */; };
 		7A1C5A0F2D3E4B5C6D7EB003 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7A1C5A0F2D3E4B5C6D7EA003 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
@@ -36,11 +45,21 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		7A1C5A0F2D3E4B5C6D7EA007 /* version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = version.xcconfig; path = ../../version.xcconfig; sourceTree = SOURCE_ROOT; };
 		7A1C5A0F2D3E4B5C6D7EA001 /* PigCloudViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PigCloudViewController.swift; sourceTree = "<group>"; };
 		7A1C5A0F2D3E4B5C6D7EA002 /* MediaSaverPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaSaverPlugin.swift; sourceTree = "<group>"; };
 		9C4D71E83A2F45B6C1D0E101 /* KeyVaultPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyVaultPlugin.swift; sourceTree = "<group>"; };
 		7A1C5A0F2D3E4B5C6D7EA005 /* AppIconPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPlugin.swift; sourceTree = "<group>"; };
 		7A1C5A0F2D3E4B5C6D7EA006 /* ThemePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemePlugin.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA008 /* CameraRollPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollPlugin.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA009 /* CameraRollKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollKeyStore.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA00A /* CameraRollWake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollWake.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA00B /* CameraRollQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollQueue.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA00C /* CameraRollExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollExporter.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA00D /* CameraRollScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollScanner.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA00E /* CameraRollUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollUploader.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA00F /* CameraRollBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraRollBackground.swift; sourceTree = "<group>"; };
+		7A1C5A0F2D3E4B5C6D7EA010 /* PushPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushPlugin.swift; sourceTree = "<group>"; };
 		7A1C5A0F2D3E4B5C6D7EA003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		7A1C5A0F2D3E4B5C6D7EA004 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -61,6 +80,7 @@
 			isa = PBXGroup;
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
+				7A1C5A0F2D3E4B5C6D7EA007 /* version.xcconfig */,
 				504EC3061FED79650016851F /* App */,
 				504EC3051FED79650016851F /* Products */,
 			);
@@ -83,6 +103,15 @@
 				9C4D71E83A2F45B6C1D0E101 /* KeyVaultPlugin.swift */,
 				7A1C5A0F2D3E4B5C6D7EA005 /* AppIconPlugin.swift */,
 				7A1C5A0F2D3E4B5C6D7EA006 /* ThemePlugin.swift */,
+				7A1C5A0F2D3E4B5C6D7EA008 /* CameraRollPlugin.swift */,
+				7A1C5A0F2D3E4B5C6D7EA009 /* CameraRollKeyStore.swift */,
+				7A1C5A0F2D3E4B5C6D7EA00A /* CameraRollWake.swift */,
+				7A1C5A0F2D3E4B5C6D7EA00B /* CameraRollQueue.swift */,
+				7A1C5A0F2D3E4B5C6D7EA00C /* CameraRollExporter.swift */,
+				7A1C5A0F2D3E4B5C6D7EA00D /* CameraRollScanner.swift */,
+				7A1C5A0F2D3E4B5C6D7EA00E /* CameraRollUploader.swift */,
+				7A1C5A0F2D3E4B5C6D7EA00F /* CameraRollBackground.swift */,
+				7A1C5A0F2D3E4B5C6D7EA010 /* PushPlugin.swift */,
 				7A1C5A0F2D3E4B5C6D7EA003 /* PrivacyInfo.xcprivacy */,
 				7A1C5A0F2D3E4B5C6D7EA004 /* App.entitlements */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
@@ -186,6 +215,15 @@
 				9C4D71E83A2F45B6C1D0E102 /* KeyVaultPlugin.swift in Sources */,
 				7A1C5A0F2D3E4B5C6D7EB005 /* AppIconPlugin.swift in Sources */,
 				7A1C5A0F2D3E4B5C6D7EB006 /* ThemePlugin.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB008 /* CameraRollPlugin.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB009 /* CameraRollKeyStore.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB00A /* CameraRollWake.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB00B /* CameraRollQueue.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB00C /* CameraRollExporter.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB00D /* CameraRollScanner.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB00E /* CameraRollUploader.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB00F /* CameraRollBackground.swift in Sources */,
+				7A1C5A0F2D3E4B5C6D7EB010 /* PushPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -337,7 +375,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = de.pigcloud.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -349,6 +386,7 @@
 		};
 		504EC3181FED79650016851F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7A1C5A0F2D3E4B5C6D7EA007 /* version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Light AppIcon-Dark AppIcon-Mocha AppIcon-Piggy";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -363,7 +401,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.pigcloud.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";

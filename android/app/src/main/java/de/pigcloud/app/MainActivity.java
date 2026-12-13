@@ -1,6 +1,7 @@
 package de.pigcloud.app;
 
 import android.os.Bundle;
+import androidx.core.view.WindowCompat;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.BridgeActivity;
@@ -27,8 +28,15 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KeyVaultPlugin.class);
         registerPlugin(AppIconPlugin.class);
         registerPlugin(ThemePlugin.class);
+        registerPlugin(PlayBillingPlugin.class);
         CameraRollFeature.register(this);
+        boolean relaunching = savedInstanceState == null && AppIconPlugin.relaunchForPendingIcon(this);
         super.onCreate(savedInstanceState);
+        if (relaunching) {
+            finish();
+            return;
+        }
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         enableWebAuthentication();
     }
 

@@ -11,8 +11,9 @@ import java.util.List;
 final class CameraRollAssetStore extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "camera_roll.db";
-    private static final int DB_VERSION = 3;
+    private static final int DB_VERSION = 6;
     private static final String TABLE = "assets";
+    private static final String CLOUD_TAGS = "cloud_tags";
 
     private static volatile CameraRollAssetStore instance;
 
@@ -23,6 +24,7 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
         String relativeDir;
         String displayName;
         long dateModified;
+        long dateAdded;
         long size;
         String contentHash;
         String nodeId;
@@ -41,6 +43,7 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
         String relativeDir;
         String displayName;
         long dateModified;
+        long dateAdded;
         long size;
     }
 
@@ -90,20 +93,42 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
                 + "seen_pass INTEGER NOT NULL DEFAULT 0, "
                 + "not_before INTEGER NOT NULL DEFAULT 0, "
                 + "first_strike_at INTEGER NOT NULL DEFAULT 0, "
+                + "uploaded_scope TEXT, "
+                + "date_added INTEGER NOT NULL DEFAULT 0, "
                 + "updated_at INTEGER NOT NULL)"
         );
         db.execSQL("CREATE INDEX assets_status ON " + TABLE + " (status, retry_count, date_modified)");
         db.execSQL("CREATE INDEX assets_hash ON " + TABLE + " (content_hash)");
         db.execSQL("CREATE INDEX assets_remote_path ON " + TABLE + " (remote_path)");
+        createCloudTags(db);
+    }
+
+    private static void createCloudTags(SQLiteDatabase db) {
+        db.execSQL(
+            "CREATE TABLE " + CLOUD_TAGS + " ("
+                + "scope TEXT NOT NULL, "
+                + "tag TEXT NOT NULL, "
+                + "node_id TEXT NOT NULL, "
+                + "PRIMARY KEY (scope, tag))"
+        );
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 5) {
+            createCloudTags(db);
+        }
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0");
         }
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN first_strike_at INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN uploaded_scope TEXT");
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN date_added INTEGER NOT NULL DEFAULT 0");
         }
     }
 
@@ -116,6 +141,7 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
         values.put("relative_dir", seen.relativeDir);
         values.put("display_name", seen.displayName);
         values.put("date_modified", seen.dateModified);
+        values.put("date_added", seen.dateAdded);
         values.put("size", seen.size);
         values.put("seen_pass", pass);
         values.put("updated_at", now);
@@ -174,15 +200,6 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
             moved++;
         }
         return moved;
-    }
-
-    synchronized boolean pendingLargerThan(long bytes) {
-        try (
-            Cursor cursor = getReadableDatabase()
-                .query(TABLE, new String[] { "platform_id" }, "status = ? AND size > ?", new String[] { CameraRollPolicy.PENDING, Long.toString(bytes) }, null, null, null, "1")
-        ) {
-            return cursor.moveToNext();
-        }
     }
 
     synchronized Asset nextPending(long maxBytes, long now) {
@@ -263,11 +280,50 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
             return true;
         }
         values.put("last_error_code", code);
-        if (cursor != null && !cursor.isEmpty()) {
+        if (cursor != null && cursor.isEmpty()) {
+            values.putNull("chunk_cursor");
+        } else if (cursor != null) {
             values.put("chunk_cursor", cursor);
         }
         transition(asset.platformId, CameraRollPolicy.EV_UPLOAD_RETRY, values);
         return false;
+    }
+
+    synchronized int dropCursors() {
+        ContentValues values = new ContentValues();
+        values.putNull("chunk_cursor");
+        return getWritableDatabase().update(TABLE, values, "chunk_cursor IS NOT NULL", null);
+    }
+
+    synchronized int adoptScope(String scope) {
+        SQLiteDatabase db = getWritableDatabase();
+        List<Asset> foreign = new ArrayList<>();
+        try (
+            Cursor cursor = db.query(
+                TABLE,
+                null,
+                "node_id IS NOT NULL AND (uploaded_scope IS NULL OR uploaded_scope <> ?)",
+                new String[] { scope },
+                null,
+                null,
+                null
+            )
+        ) {
+            while (cursor.moveToNext()) {
+                foreign.add(read(cursor));
+            }
+        }
+        for (Asset asset : foreign) {
+            ContentValues values = new ContentValues();
+            values.putNull("node_id");
+            values.putNull("uploaded_scope");
+            values.putNull("remote_path");
+            values.put("retry_count", 0);
+            values.putNull("last_error_code");
+            values.put("first_strike_at", 0);
+            transition(asset.platformId, CameraRollPolicy.EV_ACCOUNT_CHANGED, values);
+        }
+        return foreign.size();
     }
 
     synchronized int retryRefused(String errorCode) {
@@ -295,14 +351,14 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
         return moved;
     }
 
-    synchronized Asset uploadedWithHash(String hash, String exceptId) {
+    synchronized Asset uploadedWithHash(String hash, String exceptId, String scope) {
         SQLiteDatabase db = getReadableDatabase();
         try (
             Cursor cursor = db.query(
                 TABLE,
                 null,
-                "content_hash = ? AND node_id IS NOT NULL AND platform_id <> ?",
-                new String[] { hash, exceptId },
+                "content_hash = ? AND node_id IS NOT NULL AND uploaded_scope = ? AND platform_id <> ?",
+                new String[] { hash, scope, exceptId },
                 null,
                 null,
                 null,
@@ -310,6 +366,62 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
             )
         ) {
             return cursor.moveToNext() ? read(cursor) : null;
+        }
+    }
+
+    synchronized int importTags(String scope, List<String[]> tags, int maxRows) {
+        SQLiteDatabase db = getWritableDatabase();
+        int added = 0;
+        long held = android.database.DatabaseUtils.queryNumEntries(db, CLOUD_TAGS, "scope = ?", new String[] { scope });
+        db.beginTransaction();
+        try {
+            for (String[] pair : tags) {
+                if (held + added >= maxRows) {
+                    break;
+                }
+                ContentValues values = new ContentValues();
+                values.put("scope", scope);
+                values.put("tag", pair[0]);
+                values.put("node_id", pair[1]);
+                if (db.insertWithOnConflict(CLOUD_TAGS, null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1) {
+                    added++;
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return added;
+    }
+
+    synchronized boolean hasCloudTags(String scope) {
+        try (Cursor cursor = getReadableDatabase().query(CLOUD_TAGS, new String[] { "tag" }, "scope = ?", new String[] { scope }, null, null, null, "1")) {
+            return cursor.moveToNext();
+        }
+    }
+
+    synchronized String cloudNode(String scope, String tag) {
+        try (
+            Cursor cursor = getReadableDatabase()
+                .query(CLOUD_TAGS, new String[] { "node_id" }, "scope = ? AND tag = ?", new String[] { scope, tag }, null, null, null, "1")
+        ) {
+            return cursor.moveToNext() ? cursor.getString(0) : null;
+        }
+    }
+
+    synchronized void wipeCloudTags() {
+        getWritableDatabase().delete(CLOUD_TAGS, null, null);
+    }
+
+    synchronized int uncheckedSince(long cutoffSeconds) {
+        try (
+            Cursor cursor = getReadableDatabase()
+                .rawQuery(
+                    "SELECT COUNT(*) FROM " + TABLE + " WHERE status IN ('pending', 'uploading') AND date_added > 0 AND date_added <= ?",
+                    new String[] { Long.toString(cutoffSeconds) }
+                )
+        ) {
+            return cursor.moveToNext() ? cursor.getInt(0) : 0;
         }
     }
 
@@ -391,6 +503,7 @@ final class CameraRollAssetStore extends SQLiteOpenHelper {
         asset.relativeDir = cursor.getString(cursor.getColumnIndexOrThrow("relative_dir"));
         asset.displayName = cursor.getString(cursor.getColumnIndexOrThrow("display_name"));
         asset.dateModified = cursor.getLong(cursor.getColumnIndexOrThrow("date_modified"));
+        asset.dateAdded = cursor.getLong(cursor.getColumnIndexOrThrow("date_added"));
         asset.size = cursor.getLong(cursor.getColumnIndexOrThrow("size"));
         asset.contentHash = cursor.getString(cursor.getColumnIndexOrThrow("content_hash"));
         asset.nodeId = cursor.getString(cursor.getColumnIndexOrThrow("node_id"));

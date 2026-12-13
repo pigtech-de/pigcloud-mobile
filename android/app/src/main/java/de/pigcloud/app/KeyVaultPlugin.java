@@ -1,6 +1,7 @@
 package de.pigcloud.app;
 
 import android.os.Build;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
@@ -34,6 +35,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.OAEPParameterSpec;
 import javax.crypto.spec.PSource;
 import javax.crypto.spec.SecretKeySpec;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "KeyVault")
@@ -180,7 +182,7 @@ public class KeyVaultPlugin extends Plugin {
             }
             rsa = Cipher.getInstance(RSA_TRANSFORM);
             rsa.init(Cipher.DECRYPT_MODE, priv, oaepSpec());
-        } catch (KeyPermanentlyInvalidatedException e) {
+        } catch (KeyPermanentlyInvalidatedException | JSONException e) {
             clearVault();
             call.reject("key_invalidated");
             return;
@@ -215,7 +217,8 @@ public class KeyVaultPlugin extends Plugin {
                         locked = false;
                         call.resolve(out);
                     } catch (Exception e) {
-                        call.reject("unwrap_failed");
+                        clearVault();
+                        call.reject("key_invalidated");
                     } finally {
                         if (dataKeyBytes != null) Arrays.fill(dataKeyBytes, (byte) 0);
                         if (plain != null) Arrays.fill(plain, (byte) 0);
@@ -225,11 +228,7 @@ public class KeyVaultPlugin extends Plugin {
 
                 @Override
                 public void onAuthenticationError(int code, CharSequence message) {
-                    if (code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
-                        call.reject("cancelled");
-                    } else {
-                        call.reject("auth_failed");
-                    }
+                    call.reject(authErrorCode(code));
                 }
             });
             BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
@@ -240,6 +239,33 @@ public class KeyVaultPlugin extends Plugin {
                 .build();
             prompt.authenticate(info, new BiometricPrompt.CryptoObject(rsa));
         });
+    }
+
+    private static String authErrorCode(int code) {
+        switch (code) {
+            case BiometricPrompt.ERROR_USER_CANCELED:
+            case BiometricPrompt.ERROR_NEGATIVE_BUTTON:
+            case BiometricPrompt.ERROR_CANCELED:
+                return "cancelled";
+            case BiometricPrompt.ERROR_LOCKOUT:
+            case BiometricPrompt.ERROR_LOCKOUT_PERMANENT:
+                return "lockout";
+            case BiometricPrompt.ERROR_TIMEOUT:
+                return "timeout";
+            case BiometricPrompt.ERROR_HW_UNAVAILABLE:
+            case BiometricPrompt.ERROR_HW_NOT_PRESENT:
+            case BiometricPrompt.ERROR_NO_BIOMETRICS:
+                return "unavailable";
+            default:
+                return "auth_failed";
+        }
+    }
+
+    @PluginMethod
+    public void bootClock(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("ms", SystemClock.elapsedRealtime());
+        call.resolve(result);
     }
 
     @PluginMethod

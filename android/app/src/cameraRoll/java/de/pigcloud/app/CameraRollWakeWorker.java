@@ -73,6 +73,8 @@ public final class CameraRollWakeWorker extends Worker {
     public Result doWork() {
         Context context = getApplicationContext();
         SharedPreferences prefs = context.getSharedPreferences(CameraRollPlugin.PREFS, Context.MODE_PRIVATE);
+        CameraRollPlugin.reconcileStore(context, new BackgroundKeyStore(context));
+        revokeRetired(context);
         if (!prefs.getBoolean(CameraRollPlugin.PREF_UPLOAD_ENABLED, false)) {
             return Result.success();
         }
@@ -108,6 +110,36 @@ public final class CameraRollWakeWorker extends Worker {
             }
             releaseSession(OWNER_WAKE);
         }
+    }
+
+    static synchronized int revokeRetired(Context context) {
+        BackgroundKeyStore keys = new BackgroundKeyStore(context);
+        int left = 0;
+        for (BackgroundKeyStore.Retired item : keys.retired()) {
+            if (item.pending) {
+                left++;
+                continue;
+            }
+            JSONObject result;
+            try {
+                JSONObject config = new JSONObject();
+                config.put("endpoint", item.endpoint);
+                result = new JSONObject(Mobile.revokeDeviceKey(config.toString(), item.apiKey, item.apiKeyId));
+            } catch (Exception notReached) {
+                left++;
+                continue;
+            }
+            String failure = result.optString("error_class");
+            if (result.optBoolean("ok") || "invalid".equals(failure)) {
+                keys.dropRetired(item.id);
+            } else if ("unauthorized".equals(failure) || "refused".equals(failure)) {
+                keys.noteRejected(item);
+                left++;
+            } else {
+                left++;
+            }
+        }
+        return left;
     }
 
     static String acquireSession(String owner) {
@@ -159,26 +191,35 @@ public final class CameraRollWakeWorker extends Worker {
         request.put("key_identifier", enrolled.apiKeyId);
         request.put("revocation_strike_at", strikeAt);
         JSONObject verdict = new JSONObject(session.checkKeys(request.toString()));
-        apply(context, prefs, keys, scope, verdict);
+        apply(context, prefs, keys, scope, verdict, session);
         return verdict.optString("outcome", "pause");
     }
 
-    private static Result apply(Context context, SharedPreferences prefs, BackgroundKeyStore keys, String scope, JSONObject verdict) {
+    private static Result apply(Context context, SharedPreferences prefs, BackgroundKeyStore keys, String scope, JSONObject verdict, Session session) {
         String outcome = verdict.optString("outcome", "pause");
         long now = System.currentTimeMillis();
         if ("wipe".equals(outcome)) {
             CameraRollUploadWorker.cancelAll(context);
-            keys.clear(scope);
-            prefs.edit()
-                .putBoolean(CameraRollPlugin.PREF_UPLOAD_ENABLED, false)
-                .remove(CameraRollPlugin.PREF_API_KEY_ID)
-                .remove(CameraRollPlugin.PREF_KEY_EPOCH)
-                .putString(CameraRollPlugin.PREF_STATE, STATE_REENROL_NEEDED)
-                .putString(CameraRollPlugin.PREF_PAUSE_REASON, verdict.optString("reason", ""))
-                .putLong(CameraRollPlugin.PREF_REVOCATION_STRIKE_AT, 0L)
-                .putInt(CameraRollPlugin.PREF_ATTEMPTS, 0)
-                .putLong(CameraRollPlugin.PREF_LAST_CHECK_AT, now)
-                .apply();
+            synchronized (CameraRollPlugin.KEY_SWAP) {
+                try {
+                    keys.retire(scope);
+                } catch (Exception unwritable) {
+                    keys.clear(scope);
+                }
+                CameraRollUploadWorker.dropQueuedWork(context, session);
+                prefs.edit()
+                    .putBoolean(CameraRollPlugin.PREF_UPLOAD_ENABLED, false)
+                    .remove(CameraRollPlugin.PREF_API_KEY_ID)
+                    .remove(CameraRollPlugin.PREF_KEY_EPOCH)
+                    .putString(CameraRollPlugin.PREF_STATE, STATE_REENROL_NEEDED)
+                    .putString(CameraRollPlugin.PREF_PAUSE_REASON, verdict.optString("reason", ""))
+                    .putLong(CameraRollPlugin.PREF_REVOCATION_STRIKE_AT, 0L)
+                    .putInt(CameraRollPlugin.PREF_ATTEMPTS, 0)
+                    .putLong(CameraRollPlugin.PREF_LAST_CHECK_AT, now)
+                    .remove(CameraRollPlugin.PREF_SIGNED_OUT)
+                    .commit();
+            }
+            revokeRetired(context);
             return Result.success();
         }
         if ("continue".equals(outcome)) {

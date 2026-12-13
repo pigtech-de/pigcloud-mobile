@@ -13,7 +13,7 @@ public class ThemePlugin: CAPPlugin, CAPBridgedPlugin {
     static let modeKey = "pigcloud_theme_mode"
     static let baseKey = "pigcloud_theme_base"
     static let backgroundKey = "pigcloud_theme_background"
-    static let lightGround = color(from: "#F1F2F8")!
+    static let lightGround = color(from: "#E8EAF1")!
     static let darkGround = color(from: "#121212")!
 
     static func storedStyle() -> UIUserInterfaceStyle {

@@ -6,6 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'www',
   server: {
     url: 'https://pigcloud.de/cloud/',
+    allowNavigation: ['pigcloud.de'],
     cleartext: false,
     errorPath: 'error.html',
   },
@@ -14,6 +15,13 @@ const config: CapacitorConfig = {
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,
+    includePlugins: [
+      '@aparajita/capacitor-biometric-auth',
+      '@capacitor/app',
+      '@capacitor/camera',
+      '@capacitor/filesystem',
+      '@capacitor/splash-screen',
+    ],
   },
   ios: {
     appendUserAgent: 'PigCloudApp',
@@ -28,7 +36,6 @@ const config: CapacitorConfig = {
     },
     StatusBar: {
       style: 'DARK',
-      backgroundColor: '#121212',
     },
     BiometricAuth: {
       androidBiometryStrength: 'weak',

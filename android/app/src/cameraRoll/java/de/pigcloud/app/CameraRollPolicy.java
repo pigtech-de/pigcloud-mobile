@@ -36,6 +36,7 @@ final class CameraRollPolicy {
     static final String EV_UNREADABLE = "unreadable";
     static final String EV_DUPLICATE = "duplicate";
     static final String EV_RETRY_REQUESTED = "retry_requested";
+    static final String EV_ACCOUNT_CHANGED = "account_changed";
 
     static final String[][] TRANSITIONS = {
         {PENDING, EV_CHANGED, PENDING},
@@ -66,6 +67,7 @@ final class CameraRollPolicy {
         {PENDING, EV_DUPLICATE, UPLOADED},
         {UPLOADING, EV_DUPLICATE, UPLOADED},
         {FAILED_PERMANENT, EV_RETRY_REQUESTED, PENDING},
+        {UPLOADED, EV_ACCOUNT_CHANGED, PENDING},
     };
 
     static final int MAX_CONCURRENT_UPLOADS = 1;
@@ -90,8 +92,9 @@ final class CameraRollPolicy {
     static final long FOREGROUND_WINDOW_MILLIS = 24L * 60 * 60 * 1000;
     static final long FOREGROUND_BATCH_MILLIS = 60L * 60 * 1000;
     static final long BACKGROUND_BATCH_MILLIS = 8L * 60 * 1000;
+    static final long BACKGROUND_WINDOW_MILLIS = 9L * 60 * 1000;
     static final long MIN_FOREGROUND_BATCH_MILLIS = 5L * 60 * 1000;
-    static final int FIRST_SYNC_BACKLOG = 50;
+    static final long ASSUMED_BYTES_PER_SECOND = 256L * 1024;
     static final long BACKGROUND_MAX_BYTES = 200L * 1024 * 1024;
     static final long FULL_SCAN_INTERVAL_MILLIS = 24L * 60 * 60 * 1000;
 
@@ -211,12 +214,73 @@ final class CameraRollPolicy {
         return Math.min(FOREGROUND_BATCH_MILLIS, foregroundLeft);
     }
 
-    static boolean wantsForeground(int backlog, boolean firstSyncDone, boolean largePending, long foregroundLeft) {
-        return (backlog >= FIRST_SYNC_BACKLOG || !firstSyncDone || largePending) && backlog > 0 && foregroundLeft >= MIN_FOREGROUND_BATCH_MILLIS;
+    static boolean wantsForeground(boolean userStarted, int backlog, long foregroundLeft) {
+        return userStarted && backlog > 0 && foregroundLeft >= MIN_FOREGROUND_BATCH_MILLIS;
     }
 
-    static long maxBytes(boolean foreground) {
-        return foreground ? 0L : BACKGROUND_MAX_BYTES;
+    static long maxBytes(boolean foreground, long bytesPerSecond, long millisLeft) {
+        if (foreground) {
+            return 0L;
+        }
+        long rate = bytesPerSecond > 0 ? bytesPerSecond : ASSUMED_BYTES_PER_SECOND;
+        long fits = rate / 2 * Math.max(0L, millisLeft) / 1000;
+        return Math.max(1L, Math.min(BACKGROUND_MAX_BYTES, fits));
+    }
+
+    static boolean resumesAfterSignIn(boolean signedOut, String endpoint, String account, String claimedEndpoint, String claimedAccount) {
+        return signedOut && endpoint != null && account != null && !account.equals("") && account.equals(claimedAccount) && endpoint.equals(claimedEndpoint);
+    }
+
+    static String enrolmentEndpoint(String serverUrl) {
+        if (serverUrl == null || !serverUrl.startsWith("https://")) {
+            return null;
+        }
+        String rest = serverUrl.substring(8);
+        int slash = rest.indexOf("/");
+        String host = slash < 0 ? rest : rest.substring(0, slash);
+        if (host.equals("") || host.indexOf("@") >= 0 || host.indexOf("?") >= 0 || host.indexOf("#") >= 0) {
+            return null;
+        }
+        return "https://" + host + "/cloud/actions.php";
+    }
+
+    static final long CLOUD_TAGS_HOLD_MILLIS = 10L * 60 * 1000;
+    static final long CLOUD_TAGS_MAX_AGE_SECONDS = 14L * 24 * 60 * 60;
+    static final int CLOUD_TAGS_MAX_ROWS = 200_000;
+    static final int CLOUD_TAGS_PAGE_MAX = 1000;
+    static final int RETIRED_REJECTED_LIMIT = 24;
+    static final long CONFIRM_WAIT_SECONDS = 5L * 60;
+
+    static String hostOf(String endpoint) {
+        if (endpoint == null || !endpoint.startsWith("https://")) {
+            return null;
+        }
+        String rest = endpoint.substring(8);
+        int slash = rest.indexOf("/");
+        String host = slash < 0 ? rest : rest.substring(0, slash);
+        return host.equals("") ? null : host;
+    }
+
+    static boolean adoptable(long dateAddedSeconds, long cutoffSeconds) {
+        return cutoffSeconds > 0 && dateAddedSeconds > 0 && dateAddedSeconds <= cutoffSeconds;
+    }
+
+    static boolean cloudTagsExpired(long cutoffSeconds, long nowSeconds, int unchecked) {
+        return cutoffSeconds > 0 && (unchecked == 0 || nowSeconds < cutoffSeconds || nowSeconds - cutoffSeconds >= CLOUD_TAGS_MAX_AGE_SECONDS);
+    }
+
+    static boolean pausesOnSignIn(String endpoint, String account, String claimedEndpoint, String claimedAccount) {
+        return endpoint != null && !endpoint.equals("") && endpoint.equals(claimedEndpoint)
+            && account != null && !account.equals("")
+            && claimedAccount != null && !claimedAccount.equals("") && !account.equals(claimedAccount);
+    }
+
+    static boolean isCloudTag(String tag, String nodeId) {
+        return tag != null && nodeId != null && tag.matches("[0-9a-f]{64}") && nodeId.matches("[0-9a-f]{32}");
+    }
+
+    static boolean pageAgrees(String claimed, String held) {
+        return claimed == null || claimed.equals("") || claimed.equals(held);
     }
 
     static String disambiguate(String displayName, String platformId) {

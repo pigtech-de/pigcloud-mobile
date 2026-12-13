@@ -27,6 +27,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 @CapacitorPlugin(
@@ -38,15 +40,18 @@ public class MediaSaverPlugin extends Plugin {
     private static final String LEGACY_STORAGE = "legacyStorage";
     private static final String SUBDIR = "PigCloud";
     private static final String DEFAULT_MIME = "application/octet-stream";
+    private static final long SESSION_IDLE_MS = 10 * 60 * 1000;
 
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final AtomicLong counter = new AtomicLong();
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
 
     private static final class Session {
 
         OutputStream stream;
         Uri uri;
         File file;
+        long lastUsed = System.currentTimeMillis();
     }
 
     @PluginMethod
@@ -55,7 +60,7 @@ public class MediaSaverPlugin extends Plugin {
             requestPermissionForAlias(LEGACY_STORAGE, call, "legacyStorageCallback");
             return;
         }
-        openSession(call);
+        io.execute(() -> openSession(call));
     }
 
     @PermissionCallback
@@ -64,10 +69,11 @@ public class MediaSaverPlugin extends Plugin {
             call.reject("Storage permission was denied", "permission_denied");
             return;
         }
-        openSession(call);
+        io.execute(() -> openSession(call));
     }
 
     private void openSession(PluginCall call) {
+        evictIdleSessions();
         String filename = sanitizeFilename(call.getString("filename"));
         String mimeType = call.getString("mimeType");
         if (TextUtils.isEmpty(mimeType)) {
@@ -133,8 +139,22 @@ public class MediaSaverPlugin extends Plugin {
         return session;
     }
 
+    private void evictIdleSessions() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, Session> entry : sessions.entrySet()) {
+            Session session = entry.getValue();
+            if (now - session.lastUsed > SESSION_IDLE_MS && sessions.remove(entry.getKey(), session)) {
+                discard(session);
+            }
+        }
+    }
+
     @PluginMethod
     public void saveChunk(PluginCall call) {
+        io.execute(() -> writeChunk(call));
+    }
+
+    private void writeChunk(PluginCall call) {
         String id = call.getString("id");
         Session session = id == null ? null : sessions.get(id);
         if (session == null) {
@@ -159,6 +179,7 @@ public class MediaSaverPlugin extends Plugin {
         try {
             synchronized (session) {
                 session.stream.write(bytes);
+                session.lastUsed = System.currentTimeMillis();
             }
             call.resolve();
         } catch (IOException e) {
@@ -170,6 +191,10 @@ public class MediaSaverPlugin extends Plugin {
 
     @PluginMethod
     public void saveFinish(PluginCall call) {
+        io.execute(() -> finishSession(call));
+    }
+
+    private void finishSession(PluginCall call) {
         String id = call.getString("id");
         Session session = id == null ? null : sessions.remove(id);
         if (session == null) {
@@ -206,6 +231,10 @@ public class MediaSaverPlugin extends Plugin {
 
     @PluginMethod
     public void saveAbort(PluginCall call) {
+        io.execute(() -> abortSession(call));
+    }
+
+    private void abortSession(PluginCall call) {
         String id = call.getString("id");
         Session session = id == null ? null : sessions.remove(id);
         if (session != null) {
@@ -248,6 +277,7 @@ public class MediaSaverPlugin extends Plugin {
             discard(session);
         }
         sessions.clear();
+        io.shutdownNow();
     }
 
     private void discard(Session session) {

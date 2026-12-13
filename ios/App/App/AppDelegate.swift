@@ -1,13 +1,22 @@
 import UIKit
+import UserNotifications
 import Capacitor
+#if PIGCLOUD_CAMERA_ROLL
+import Pigcloud
+#endif
 
 @UIApplicationMain
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         excludeWebViewStateFromBackup()
+        UNUserNotificationCenter.current().delegate = self
+        #if PIGCLOUD_CAMERA_ROLL
+        NSLog("PigCloud Go binding %@", MobileBindingVersion() as NSString)
+        CameraRollBackground.register()
+        #endif
         return true
     }
 
@@ -18,6 +27,29 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                                           sessionRole: connectingSceneSession.role)
         config.delegateClass = SceneDelegate.self
         return config
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushPlugin.registered(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        PushPlugin.registrationFailed(error)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            PushPlugin.opened(response.notification.request.content.userInfo)
+        }
+        completionHandler()
     }
 
     private func excludeWebViewStateFromBackup() {

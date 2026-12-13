@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="camera_roll_channel_name">Kamerarollen-Backup</string>
+    <string name="camera_roll_notification_title">Deine Kamerarolle wird gesichert</string>
+    <string name="camera_roll_confirm_account">Möchtest du die Fotos dieses Handys im Konto %1$s auf %2$s sichern?</string>
+    <string name="camera_roll_confirm_yes">Sichern</string>
+    <string name="camera_roll_confirm_no">Abbrechen</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="push_channel_name">Aktivität</string>
+    <string name="app_lock_prompt_title">PigCloud ist gesperrt</string>
+    <string name="app_lock_prompt_subtitle">Entsperren, um deine Dateien zu öffnen</string>
+    <string name="app_lock_prompt_cancel">Abbrechen</string>
+</resources>

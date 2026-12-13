@@ -13,6 +13,7 @@ public class KeyVaultPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "store", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "hasVault", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unlock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "bootClock", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise)
     ]
 
@@ -61,14 +62,26 @@ public class KeyVaultPlugin: CAPPlugin, CAPBridgedPlugin {
         locked = true
     }
 
+    private let domainStateKey = "de.pigcloud.app.applock.domainState"
+
     private var promptText: String {
-        NSLocalizedString(
+        let german = Locale.preferredLanguages.first?.lowercased().hasPrefix("de") ?? false
+        return NSLocalizedString(
             "app_lock_prompt_subtitle",
             tableName: nil,
             bundle: .main,
-            value: "Unlock to reach your files",
+            value: german ? "Entsperren, um deine Dateien zu öffnen" : "Unlock to reach your files",
             comment: "Face ID prompt shown when the app lock is raised"
         )
+    }
+
+    private func biometryDomainState() -> (state: Data?, lockedOut: Bool) {
+        let context = LAContext()
+        var error: NSError?
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            return (context.evaluatedPolicyDomainState, false)
+        }
+        return (nil, error?.code == LAError.biometryLockout.rawValue)
     }
 
     @objc func isAvailable(_ call: CAPPluginCall) {
@@ -107,6 +120,11 @@ public class KeyVaultPlugin: CAPPlugin, CAPBridgedPlugin {
             kSecAttrAccessControl as String: access
         ]
         if SecItemAdd(query as CFDictionary, nil) == errSecSuccess {
+            if let state = biometryDomainState().state {
+                UserDefaults.standard.set(state, forKey: domainStateKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: domainStateKey)
+            }
             call.resolve()
         } else {
             call.reject("store_failed")
@@ -127,6 +145,17 @@ public class KeyVaultPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("not_locked")
             return
         }
+        let current = biometryDomainState()
+        if current.lockedOut {
+            call.reject("lockout")
+            return
+        }
+        let stored = UserDefaults.standard.data(forKey: domainStateKey)
+        if let stored = stored, let state = current.state, stored != state {
+            deleteItem()
+            call.reject("key_invalidated")
+            return
+        }
         let context = LAContext()
         context.localizedFallbackTitle = ""
         let query: [String: Any] = [
@@ -142,21 +171,34 @@ public class KeyVaultPlugin: CAPPlugin, CAPBridgedPlugin {
         switch status {
         case errSecSuccess:
             guard let data = item as? Data, let text = String(data: data, encoding: .utf8) else {
-                call.reject("unwrap_failed")
+                deleteItem()
+                call.reject("key_invalidated")
                 return
             }
             locked = false
+            if stored == nil, let state = current.state {
+                UserDefaults.standard.set(state, forKey: domainStateKey)
+            }
             call.resolve(["data": text, "storeToken": mintStoreToken()])
         case errSecItemNotFound:
             call.reject("no_key")
         case errSecUserCanceled:
             call.reject("cancelled")
-        case errSecAuthFailed, errSecInteractionNotAllowed:
+        case errSecAuthFailed where stored == nil:
             deleteItem()
             call.reject("key_invalidated")
+        case errSecAuthFailed, errSecInteractionNotAllowed:
+            call.reject("auth_failed")
         default:
             call.reject("unwrap_failed")
         }
+    }
+
+    @objc func bootClock(_ call: CAPPluginCall) {
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        let nanos = mach_continuous_time() / UInt64(timebase.denom) * UInt64(timebase.numer)
+        call.resolve(["ms": Double(nanos / 1_000_000)])
     }
 
     @objc func clear(_ call: CAPPluginCall) {
@@ -184,5 +226,6 @@ public class KeyVaultPlugin: CAPPlugin, CAPBridgedPlugin {
             kSecAttrAccount as String: account
         ]
         SecItemDelete(query as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: domainStateKey)
     }
 }

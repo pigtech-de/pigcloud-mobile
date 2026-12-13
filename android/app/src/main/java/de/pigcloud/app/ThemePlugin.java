@@ -3,7 +3,8 @@ package de.pigcloud.app;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Color;
+import android.content.res.Configuration;
+import android.view.View;
 import android.view.Window;
 
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -44,14 +45,20 @@ public class ThemePlugin extends Plugin {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static int parseColor(String value, int fallback) {
-        if (value == null || !value.matches("#[0-9a-fA-F]{6}")) {
-            return fallback;
+    @Override
+    public void load() {
+        String base = launchBase(getContext());
+        if (base != null) {
+            applyBarIcons(base);
         }
-        try {
-            return Color.parseColor(value);
-        } catch (IllegalArgumentException ignored) {
-            return fallback;
+    }
+
+    @Override
+    protected void handleOnConfigurationChanged(Configuration newConfig) {
+        super.handleOnConfigurationChanged(newConfig);
+        String base = launchBase(getContext());
+        if (base != null) {
+            applyBarIcons(base);
         }
     }
 
@@ -70,21 +77,21 @@ public class ThemePlugin extends Plugin {
         String mode = MODE_FIXED.equals(call.getString("mode")) ? MODE_FIXED : "auto";
         prefs(getContext()).edit().putString(KEY_MODE, mode).putString(KEY_BASE, base)
             .putString(KEY_BACKGROUND, background).apply();
-        applySystemBars(base, parseColor(call.getString("navigation"), parseColor(background, Color.BLACK)));
+        applyBarIcons(base);
         JSObject result = new JSObject();
         result.put("base", base);
         call.resolve(result);
     }
 
-    private void applySystemBars(String base, int navigation) {
+    private void applyBarIcons(String base) {
         Activity activity = getActivity();
         if (activity == null) {
             return;
         }
         boolean lightBars = BASE_LIGHT.equals(base);
-        activity.runOnUiThread(() -> {
+        View decor = activity.getWindow().getDecorView();
+        decor.post(() -> {
             Window window = activity.getWindow();
-            window.setNavigationBarColor(navigation);
             WindowInsetsControllerCompat controller =
                 new WindowInsetsControllerCompat(window, window.getDecorView());
             controller.setAppearanceLightNavigationBars(lightBars);

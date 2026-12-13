@@ -18,17 +18,20 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 @CapacitorPlugin(name = "ShareReceiver")
 public class ShareReceiverPlugin extends Plugin {
 
-    private static final int CHUNK_BYTES = 6 * 1024 * 1024;
+    private static final int CHUNK_BYTES = 512 * 1024;
     private static final String EVENT_SHARE_RECEIVED = "shareReceived";
 
     private final Map<String, Uri> pending = new LinkedHashMap<>();
     private final Map<String, InputStream> streams = new LinkedHashMap<>();
     private final AtomicLong counter = new AtomicLong();
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
 
     @Override
     public void load() {
@@ -74,15 +77,17 @@ public class ShareReceiverPlugin extends Plugin {
 
     @PluginMethod
     public void pending(PluginCall call) {
-        JSArray files = new JSArray();
-        synchronized (pending) {
-            for (Map.Entry<String, Uri> entry : pending.entrySet()) {
-                files.put(describe(entry.getKey(), entry.getValue()));
+        io.execute(() -> {
+            JSArray files = new JSArray();
+            synchronized (pending) {
+                for (Map.Entry<String, Uri> entry : pending.entrySet()) {
+                    files.put(describe(entry.getKey(), entry.getValue()));
+                }
             }
-        }
-        JSObject result = new JSObject();
-        result.put("files", files);
-        call.resolve(result);
+            JSObject result = new JSObject();
+            result.put("files", files);
+            call.resolve(result);
+        });
     }
 
     private JSObject describe(String id, Uri uri) {
@@ -117,6 +122,10 @@ public class ShareReceiverPlugin extends Plugin {
     @PluginMethod
     public void readChunk(PluginCall call) {
         String id = call.getString("id");
+        io.execute(() -> readChunk(id, call));
+    }
+
+    private void readChunk(String id, PluginCall call) {
         Uri uri;
         synchronized (pending) {
             uri = id == null ? null : pending.get(id);
@@ -193,5 +202,6 @@ public class ShareReceiverPlugin extends Plugin {
         for (String id : ids) {
             release(id);
         }
+        io.shutdownNow();
     }
 }
